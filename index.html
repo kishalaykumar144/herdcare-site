@@ -246,7 +246,7 @@
       const alertMessage=()=>String(gps.message||'HerdCare alert: {animal} has left the {radius} m safe boundary.').replaceAll('{animal}',tracked().name).replaceAll('{radius}',String(gps.radius));
       const stopBluetooth=()=>{if(bluetoothCharacteristic&&bluetoothListener)bluetoothCharacteristic.removeEventListener('characteristicvaluechanged',bluetoothListener);if(bluetoothDevice?.gatt?.connected)bluetoothDevice.gatt.disconnect();bluetoothDevice=null;bluetoothCharacteristic=null;bluetoothListener=null};
       const stopLocation=()=>{stopBluetooth();if(locationWatch!==null)navigator.geolocation.clearWatch(locationWatch);locationWatch=null;deviceStatus='Location sharing stopped'};
-      const applyPosition=(position,source='phone')=>{
+      const applyPosition=(position,source='phone',fixTime=Date.now())=>{
         const lat=position.coords.latitude,lon=position.coords.longitude;
         if(!gps.center||!validCenter(gps.center.lat,gps.center.lon))return;
         const dlat=radians(lat-gps.center.lat),dlon=radians(((lon-gps.center.lon+540)%360)-180);
@@ -255,10 +255,11 @@
         gps.mode='device';gps.distanceMeters=geographicDistance(gps.center,{lat,lon});
         gps.accuracy=position.coords.accuracy;
         gps.latest={lat,lon};
-        const fix={lat,lon,at:Date.now(),x:50+east/(10*scale),y:50-north/(10*scale),accuracy:Number.isFinite(position.coords.accuracy)?position.coords.accuracy:null};
+        const fix={lat,lon,at:fixTime,x:50+east/(10*scale),y:50-north/(10*scale),accuracy:Number.isFinite(position.coords.accuracy)?position.coords.accuracy:null};
+        if(gps.trailSource!==source)gps.trail=[];gps.trailSource=source;
         gps.trail=Array.isArray(gps.trail)?gps.trail:[];
         gps.trail.push(fix);gps.trail=gps.trail.slice(-100);
-        deviceStatus=source==='paired'?'Receiving paired phone location':bluetoothDevice?'Bluetooth location connected':'Sharing location in this tab';
+        deviceStatus=source==='shared'?'Location link imported':source==='paired'?'Receiving paired phone location':bluetoothDevice?'Bluetooth location connected':'Sharing location in this tab';
         ingest({x:50+east/(10*scale),y:50-north/(10*scale),device:true});
       };
       const decodeLocation=view=>{
@@ -306,7 +307,7 @@
         <p class="gps-route-note">Use this browser’s location or connect a compatible Bluetooth GPS device with permission. Set a fixed centre, then move the device across the radius. The map is schematic.</p>
         <div class="gps-controls" style="margin-top:12px;grid-template-columns:repeat(auto-fit,minmax(210px,1fr))">
         <div><form id="gps-center-form" class="form"><label>Centre latitude<input name="lat" type="number" min="-90" max="90" step="any" required value="${center.lat??''}"></label><label>Centre longitude<input name="lon" type="number" min="-180" max="180" step="any" required value="${center.lon??''}"></label><button class="button ghost" type="submit">Save centre</button></form></div>
-        <div class="gps-controls"><div class="gps-buttons"><button class="button ghost" id="gps-use-center">Use my location as centre</button><button class="button primary" id="gps-start">Start sharing</button><button class="button ghost" id="gps-stop">Stop sharing</button><button class="button ghost" id="gps-bluetooth">Connect Bluetooth GPS</button><button class="button ghost" id="gps-pair">Pair another phone</button></div>
+        <div class="gps-controls"><div class="gps-buttons"><button class="button ghost" id="gps-use-center">Use my location as centre</button><button class="button primary" id="gps-start">Start sharing</button><button class="button ghost" id="gps-stop">Stop sharing</button><button class="button ghost" id="gps-bluetooth">Connect Bluetooth GPS</button><button class="button ghost" id="gps-pair">Pair another phone</button><button class="button primary" id="gps-share-link">Share or import location link</button></div>
         <p class="small-note" role="status">${escapeHtml(deviceStatus)} · ${gps.mode==='device'?'Last device fix':'Simulation'}</p>
         <form id="gps-contact-form" class="form"><label>Alert contact phone<input name="phone" type="tel" placeholder="+ country code and number" value="${escapeHtml(contact)}"></label><label>Personalized alert message<textarea name="message" placeholder="HerdCare alert: {animal} has left the {radius} m safe boundary.">${escapeHtml(gps.message||'')}</textarea></label><small class="small-note">Use {animal} and {radius} to include the tracked animal and boundary size.</small><button class="button ghost" type="submit">Save alert settings</button></form>
         <button class="button ghost" id="gps-notify">Enable browser alerts</button>
@@ -318,6 +319,7 @@
         document.getElementById('gps-use-center').onclick=()=>{if(!navigator.geolocation){deviceStatus='Geolocation unavailable';showGps();return}deviceStatus='Requesting centre location';navigator.geolocation.getCurrentPosition(p=>{stopLocation();gps.center={lat:p.coords.latitude,lon:p.coords.longitude};gps.trail=[];gps.mode='device';gps.distanceMeters=0;gps.latest={...gps.center};gps.current={x:50,y:50};gps.previous={x:50,y:50};deviceStatus='Centre saved. Start sharing to track movement.';checkGeofence();showGps()},e=>{deviceStatus='Location unavailable: '+e.message;showGps()},{enableHighAccuracy:true,timeout:20000})};
         document.getElementById('gps-bluetooth').onclick=connectBluetooth;
         document.getElementById('gps-pair').onclick=()=>window.HerdCarePeer?.open();
+        document.getElementById('gps-share-link').onclick=()=>window.HerdCareShare?.open();
         document.getElementById('gps-start').onclick=startLocation;
         document.getElementById('gps-stop').onclick=()=>{window.HerdCarePeer?.disconnect();stopLocation();showGps()};
         document.getElementById('gps-contact-form').onsubmit=e=>{e.preventDefault();const phone=String(new FormData(e.currentTarget).get('phone')).trim();if(phone&&!/^\+?[0-9 ()-]{7,20}$/.test(phone)){e.currentTarget.elements.phone.setCustomValidity('Enter a valid phone number');e.currentTarget.reportValidity();e.currentTarget.elements.phone.setCustomValidity('');return}gps.contact=phone;gps.message=String(e.currentTarget.elements.message.value).trim().slice(0,300);persist();showGps()};
@@ -335,10 +337,13 @@
       }
       function ingest(update){if(!update.device){stopLocation();gps.mode='simulation'}gps.previous={...gps.current};gps.current={x:Number(update.x),y:Number(update.y)};gps.updated=update.updated||new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});checkGeofence();if(document.querySelector('[data-gps-page].active')&&!document.activeElement?.closest('#gps-center-form,#gps-contact-form'))showGps()}
       window.HerdCareGPS={ingest,
-        ingestPosition(fix){
+        ingestPosition(fix,source='paired'){
           const lat=Number(fix.lat),lon=Number(fix.lon);
           if(!validCenter(lat,lon)||!gps.center)return false;
-          applyPosition({coords:{latitude:lat,longitude:lon,accuracy:Number(fix.accuracy)}},'paired');return true;
+          const at=source==='shared'&&Number.isFinite(fix.at)?fix.at:Date.now();
+          if(source==='shared'&&gps.trailSource==='shared'&&gps.trail?.length&&at<=gps.trail.at(-1).at)return false;
+          if(source==='shared'){stopLocation();window.HerdCarePeer?.disconnect()}
+          applyPosition({coords:{latitude:lat,longitude:lon,accuracy:fix.accuracy??NaN}},source,at);return true;
         },
         hasCenter(){return !!gps.center},
         prepareRemote(){stopLocation();gps.trail=[];persist()},
@@ -642,5 +647,6 @@
   <script src="workspace-shell.js"></script>
 <script src="herdcare-live.js"></script>
 <script src="herdcare-peer.js"></script>
+<script src="herdcare-location-link.js"></script>
 </html>
 
