@@ -161,6 +161,14 @@
     window.HerdCareAashu?.configure({endpoint:'',apiKey:''});
     el('[data-ai-status]').textContent='Local record-based replies enabled.';
   };
+  if (['localhost','127.0.0.1'].includes(location.hostname)) {
+    fetch('/herdcare-service').then(r=>r.ok?r.json():null).then(info=>{
+      if(info?.configured){
+        window.HerdCareAashu?.configure({endpoint:location.origin+'/chat',apiKey:''});
+        el('[data-ai-status]').textContent='Local AI service configured. Chat and selected animal context are sent to the model when you ask.';
+      }
+    }).catch(()=>{});
+  }
   const mount=()=>{
     const nav=document.querySelector('.nav');
     if(!nav||nav.querySelector('[data-live-integrations]'))return;
