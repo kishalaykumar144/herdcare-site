@@ -17,3 +17,15 @@ The included service listens only on the local computer. A public multi-user dep
 ## Remaining integrations
 
 Browser storage is local to each browser. Shared records, real veterinary clinic verification, marketplace transactions, automatic calls and SMS, background tracking, and vendor-specific fitness wearables require separate service or device integrations. The photo checker is an experimental heuristic and has no validated diagnostic model. Do not use it to diagnose or prescribe.
+
+
+## Pair two phones for movement tracking
+
+1. Open HerdCare on the receiving device, choose GPS tracker, and save the fixed centre and radius.
+2. Choose Pair another phone, then Create receiver offer. Copy the pairing text to the phone privately.
+3. On the phone, open GPS tracker → Pair another phone. Paste the offer and choose Accept offer and create answer. Send the answer back privately.
+4. On the receiver, paste the answer and choose Connect receiver with answer.
+5. On the phone, choose Start sharing this phone’s location and grant location permission. Keep both pages open.
+6. The receiver displays distance and direction from the centre, recent path, estimated speed, accuracy and boundary status. Disconnect to stop sharing.
+
+This uses WebRTC over the internet with a public STUN service. Some networks cannot connect without a relay, which is not included. Pairing text may contain network addresses. The receiver keeps up to 100 fixes in local browser storage. Background tracking is not guaranteed. A phone generally cannot expose GPS as a Bluetooth peripheral to a browser. Compatible Bluetooth GPS devices can still be connected directly in GPS tracker.
